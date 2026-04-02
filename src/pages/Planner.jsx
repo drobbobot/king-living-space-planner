@@ -22,15 +22,14 @@ export default function Planner() {
 
       {/* Main content */}
       <div className="flex-1 flex overflow-hidden relative">
-        {/* Catalog sidebar — desktop */}
-        <div className={`hidden md:flex flex-col border-r border-king-stone bg-white transition-all duration-300 shrink-0 ${
-          ui.catalogOpen ? 'w-72' : 'w-0 overflow-hidden'
-        }`}>
-          {ui.catalogOpen && <ProductCatalog />}
-        </div>
-
-        {/* Canvas area */}
+        {/* Canvas area — always fills entire width */}
         <div className="flex-1 relative">
+          {/* Catalog sidebar — desktop overlay */}
+          {ui.catalogOpen && (
+            <div className="hidden md:flex flex-col w-72 absolute left-0 top-0 bottom-0 z-20 border-r border-king-stone bg-white shadow-lg overflow-y-auto">
+              <ProductCatalog />
+            </div>
+          )}
           {viewMode === '3d' ? <Canvas3D /> : <Canvas2D />}
 
           {/* Mobile FAB for catalog */}

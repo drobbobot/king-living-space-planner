@@ -1,6 +1,7 @@
 import { useRef, useEffect, useState } from 'react'
 import { useStore } from '../../stores/useStore'
-import { getProductById } from '../../data/products'
+import { getProductById, FABRIC_COLLECTIONS } from '../../data/products'
+import { renderTopDown } from '../../utils/topDownRenderer'
 
 export default function Canvas2D() {
   const svgRef = useRef(null)
@@ -8,6 +9,7 @@ export default function Canvas2D() {
   const [offset, setOffset] = useState({ x: 50, y: 50 })
   const [draggedItem, setDraggedItem] = useState(null)
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 })
+  const [topDownImages, setTopDownImages] = useState({})
 
   const room = useStore(s => s.room)
   const furniture = useStore(s => s.furniture)
@@ -16,6 +18,32 @@ export default function Canvas2D() {
   const ui = useStore(s => s.ui)
   const selectItem = useStore(s => s.selectItem)
   const updateFurniturePosition = useStore(s => s.updateFurniturePosition)
+
+  // Generate top-down images for furniture with 3D models
+  useEffect(() => {
+    furniture.forEach(item => {
+      const product = getProductById(item.productId)
+      if (!product?.modelFile) return
+      let fabricColor = '#8B8B8B'
+      if (item.config?.fabric) {
+        for (const collection of FABRIC_COLLECTIONS) {
+          const fabric = collection.fabrics.find(f => f.id === item.config.fabric)
+          if (fabric) { fabricColor = fabric.color; break }
+        }
+      }
+      const key = `${product.modelFile}|${fabricColor}`
+      if (topDownImages[key]) return
+      const dims = { w: product.width / 1000, d: product.depth / 1000, h: (product.height || 800) / 1000 }
+      const result = renderTopDown(product.modelFile, fabricColor, dims)
+      if (typeof result === 'string') {
+        setTopDownImages(prev => ({ ...prev, [key]: result }))
+      } else if (result?.then) {
+        result.then(url => {
+          if (url) setTopDownImages(prev => ({ ...prev, [key]: url }))
+        })
+      }
+    })
+  }, [furniture, topDownImages])
 
   // Room dimensions are already in meters
   const roomW = room.width
@@ -176,32 +204,71 @@ export default function Canvas2D() {
             const sh = dims.d * scale
             const isSel = selectedItem === item.id
             const product = getProductById(item.productId)
+            const rotation = (item.rotation || 0) * (180 / Math.PI)
+
+            // Look up top-down image
+            let imgKey = null
+            if (product?.modelFile) {
+              let fabricColor = '#8B8B8B'
+              if (item.config?.fabric) {
+                for (const collection of FABRIC_COLLECTIONS) {
+                  const fabric = collection.fabrics.find(f => f.id === item.config.fabric)
+                  if (fabric) { fabricColor = fabric.color; break }
+                }
+              }
+              imgKey = `${product.modelFile}|${fabricColor}`
+            }
+            const topDownImg = imgKey ? topDownImages[imgKey] : null
+            const cx = sp.x + sw / 2
+            const cy = sp.y + sh / 2
 
             return (
-              <g key={item.id}>
+              <g key={item.id} transform={`rotate(${rotation} ${cx} ${cy})`}>
                 {isSel && (
                   <rect x={sp.x - 3} y={sp.y - 3} width={sw + 6} height={sh + 6}
                     fill="none" stroke="#C4A265" strokeWidth="2" rx="2" />
                 )}
-                <rect
-                  data-item-id={item.id}
-                  x={sp.x} y={sp.y} width={sw} height={sh}
-                  fill={isSel ? '#8B7355' : '#6B6B6B'}
-                  stroke={isSel ? '#C4A265' : '#4A4A4A'}
-                  strokeWidth={isSel ? 2 : 1}
-                  opacity="0.85" rx="2"
-                  style={{ cursor: 'grab' }}
-                />
-                {/* Cushion detail */}
-                <rect x={sp.x + 4} y={sp.y + 4} width={sw - 8} height={sh - 8}
-                  fill="none" stroke={isSel ? '#C4A265' : '#888'} strokeWidth="0.5" rx="1"
-                  pointerEvents="none" opacity="0.5" />
-                <text x={sp.x + sw / 2} y={sp.y + sh / 2}
-                  textAnchor="middle" dominantBaseline="middle"
-                  fontSize={Math.min(10, sw / 8)} fill="white" pointerEvents="none"
-                  fontFamily="Inter, sans-serif" fontWeight="600">
-                  {product?.name || 'Item'}
-                </text>
+                {topDownImg ? (
+                  <>
+                    <image
+                      data-item-id={item.id}
+                      href={topDownImg}
+                      x={sp.x} y={sp.y} width={sw} height={sh}
+                      preserveAspectRatio="xMidYMid meet"
+                      style={{ cursor: 'grab' }}
+                    />
+                    {/* Invisible rect for drag target (image events can be unreliable) */}
+                    <rect
+                      data-item-id={item.id}
+                      x={sp.x} y={sp.y} width={sw} height={sh}
+                      fill="transparent"
+                      style={{ cursor: 'grab' }}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <rect
+                      data-item-id={item.id}
+                      x={sp.x} y={sp.y} width={sw} height={sh}
+                      fill={isSel ? '#8B7355' : '#6B6B6B'}
+                      stroke={isSel ? '#C4A265' : '#4A4A4A'}
+                      strokeWidth={isSel ? 2 : 1}
+                      opacity="0.85" rx="2"
+                      style={{ cursor: 'grab' }}
+                    />
+                    <rect x={sp.x + 4} y={sp.y + 4} width={sw - 8} height={sh - 8}
+                      fill="none" stroke={isSel ? '#C4A265' : '#888'} strokeWidth="0.5" rx="1"
+                      pointerEvents="none" opacity="0.5" />
+                  </>
+                )}
+                {!topDownImg && (
+                  <text x={cx} y={cy}
+                    textAnchor="middle" dominantBaseline="middle"
+                    fontSize={Math.min(10, sw / 8)} fill="white" pointerEvents="none"
+                    fontFamily="Inter, sans-serif" fontWeight="600">
+                    {product?.name || 'Item'}
+                  </text>
+                )}
               </g>
             )
           })}
